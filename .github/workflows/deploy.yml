@@ -15,20 +15,20 @@ jobs:
       # 1. 检出代码
       - uses: actions/checkout@v4
 
-      # 2. 安装 pnpm
+      # 2. 安装 pnpm（固定主版本：pnpm 12 默认拒绝安装 24 小时内发布的依赖，会让锁文件校验失败）
       - name: Install pnpm
-        run: npm install -g pnpm
+        run: npm install -g pnpm@10
 
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       # 4. 安装依赖
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       # 5. 构建项目
       - name: Build project
