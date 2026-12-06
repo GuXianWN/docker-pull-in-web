@@ -1,46 +1,29 @@
-// Docker平台接口
+// #region 通用
+export type DockerDescriptor = {
+  digest: string;
+  mediaType: string;
+  size: number;
+};
+
+export type Paged<T> = {
+  count: number;
+  results: T[];
+};
+// #endregion
+
+// #region Manifest
 export type DockerPlatform = {
   architecture: string;
   os: string;
   variant?: string;
 };
 
-// Docker配置接口
-export type DockerConfig = {
-  digest: string;
-  mediaType: string;
-  size: number;
-};
-
-// Docker层接口
-export type DockerLayer = {
-  digest: string;
-  mediaType: string;
-  size: number;
-};
-
-// Docker清单接口
-export type DockerManifest = {
-  digest: string;
-  mediaType: string;
-  platform: DockerPlatform;
-  size: number;
-};
-
-// 下载进度接口
-export type DownloadProgress = {
-  downloadedSize: number;
-  totalSize: number;
-  percentage: number;
-};
-
-// API响应接口
-export type TokenResponse = {
-  token: string;
-};
+export type DockerConfig = DockerDescriptor;
+export type DockerLayer = DockerDescriptor;
+export type ManifestEntry = DockerDescriptor & { platform: DockerPlatform };
 
 export type ManifestResponse = {
-  manifests: DockerManifest[];
+  manifests: ManifestEntry[];
   mediaType: string;
   schemaVersion: number;
 };
@@ -51,18 +34,9 @@ export type ManifestDetailResponse = {
   mediaType: string;
   schemaVersion: number;
 };
+// #endregion
 
-export type AssembleResponse = {
-  downloadId: string;
-  fileName: string;
-};
-
-export type DownloadSummary = {
-  total: number;
-  skipped: number;
-  downloaded: number;
-};
-
+// #region 搜索与标签
 export type DockerSearchResult = {
   name: string;
   namespace: string;
@@ -73,17 +47,49 @@ export type DockerSearchResult = {
   pull_count?: number;
 };
 
-export type DockerSearchResponse = {
-  count: number;
-  results: DockerSearchResult[];
-};
-
 export type DockerTagResult = {
   name: string;
   last_updated?: string;
 };
 
-export type DockerTagResponse = {
-  count: number;
-  results: DockerTagResult[];
+export type DockerSearchResponse = Paged<DockerSearchResult>;
+export type DockerTagResponse = Paged<DockerTagResult>;
+// #endregion
+
+// #region 拉取与组装
+export type TokenResponse = {
+  token: string;
 };
+
+export type DownloadProgress = {
+  downloadedSize: number;
+  totalSize: number;
+  percentage: number;
+};
+
+export type LayerDownloadProgress = DownloadProgress & { layerDigest: string };
+
+export type DownloadSummary = {
+  total: number;
+  skipped: number;
+  downloaded: number;
+};
+
+export type AssembleManifest = {
+  config: DockerConfig;
+  layers: DockerLayer[];
+  platform: DockerPlatform;
+};
+
+export type AssembleBody = {
+  imageName: string;
+  tag: string;
+  token: string;
+  manifest: AssembleManifest;
+};
+
+export type AssembleResponse = {
+  downloadId: string;
+  fileName: string;
+};
+// #endregion

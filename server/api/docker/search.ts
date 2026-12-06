@@ -1,98 +1,43 @@
+import * as _ from "lodash-es";
 import axiosInstance from "~/server/config/axios";
-import { getErrorMessage, getErrorStatusCode } from "~/server/utils/http-error";
+import { toHttpError } from "~/server/utils/http-error";
 import { logger } from "~/server/utils/logger";
+import { parsePagination } from "~/server/utils/pagination";
+import { HUB_URL } from "~/server/utils/registry";
+import type { DockerSearchResponse, DockerSearchResult, Paged } from "~/types/docker";
 
-type QueryParams = {
-  query?: string;
-  page?: string;
-  pageSize?: string;
-};
+type QueryParams = { query?: string; page?: string; pageSize?: string };
+type HubSearchResult = Omit<DockerSearchResult, "fullName"> & { repo_name?: string };
 
-type HubSearchResult = {
-  name: string;
-  namespace: string;
-  description?: string;
-  is_official?: boolean;
-  star_count?: number;
-  pull_count?: number;
-  repo_name?: string;
-};
+const toSearchResult = (item: HubSearchResult): DockerSearchResult => ({
+  name: item.name,
+  namespace: item.namespace,
+  fullName: item.repo_name || `${item.namespace}/${item.name}`,
+  description: item.description || "",
+  is_official: item.is_official || false,
+  star_count: item.star_count || 0,
+  pull_count: item.pull_count || 0,
+});
 
-type HubSearchResponse = {
-  count: number;
-  results: HubSearchResult[];
-};
-
-type ApiSearchResult = {
-  name: string;
-  namespace: string;
-  fullName: string;
-  description?: string;
-  is_official?: boolean;
-  star_count?: number;
-  pull_count?: number;
-};
-
-type ApiSearchResponse = {
-  count: number;
-  results: ApiSearchResult[];
-};
-
-const DEFAULT_PAGE = 1;
-const DEFAULT_PAGE_SIZE = 10;
-const MAX_PAGE_SIZE = 25;
-
-const parsePositiveInt = (value: string | undefined, fallback: number) => {
-  const parsed = parseInt(value || "", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-};
-
-export default defineEventHandler(async (event): Promise<ApiSearchResponse> => {
-  const query = getQuery(event) as QueryParams;
-  const keyword = (query.query || "").trim();
+export default defineEventHandler(async (event): Promise<DockerSearchResponse> => {
+  const query = getQuery<QueryParams>(event);
+  const keyword = _.trim(query.query);
   if (!keyword) {
     return { count: 0, results: [] };
   }
 
-  const page = parsePositiveInt(query.page, DEFAULT_PAGE);
-  const pageSize = Math.min(MAX_PAGE_SIZE, parsePositiveInt(query.pageSize, DEFAULT_PAGE_SIZE));
-
+  const { page, pageSize } = parsePagination(query);
   logger.info("search request", { query: keyword, page, pageSize });
 
-  try {
-    const response = await axiosInstance.get<HubSearchResponse>(
-      "https://hub.docker.com/v2/search/repositories/",
-      {
-        params: {
-          query: keyword,
-          page,
-          page_size: pageSize,
-        },
-      }
-    );
-
-    const results = response.data.results
-      .map((item) => ({
-        name: item.name,
-        namespace: item.namespace,
-        fullName: item.repo_name || `${item.namespace}/${item.name}`,
-        description: item.description || "",
-        is_official: item.is_official || false,
-        star_count: item.star_count || 0,
-        pull_count: item.pull_count || 0,
-      }))
-      .sort((a, b) => (b.pull_count || 0) - (a.pull_count || 0));
-
-    return {
-      count: response.data.count ?? results.length,
-      results,
-    };
-  } catch (error: unknown) {
-    const message = getErrorMessage(error);
-    logger.error("search failed", { query: keyword, page, pageSize, message });
-    throw createError({
-      statusCode: getErrorStatusCode(error),
-      message,
+  return axiosInstance
+    .get<Paged<HubSearchResult>>(`${HUB_URL}/search/repositories/`, {
+      params: { query: keyword, page, page_size: pageSize },
+    })
+    .then(({ data }) => {
+      const results = _.orderBy(data.results.map(toSearchResult), "pull_count", "desc");
+      return { count: data.count ?? results.length, results };
+    })
+    .catch((error: unknown) => {
+      throw toHttpError("search failed", { query: keyword, page, pageSize }, error);
     });
-  }
 });

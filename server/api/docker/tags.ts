@@ -1,103 +1,43 @@
+import * as _ from "lodash-es";
 import axiosInstance from "~/server/config/axios";
-import { getErrorMessage, getErrorStatusCode } from "~/server/utils/http-error";
-import { normalizeImageName } from "~/server/utils/imageName";
+import { getErrorStatusCode, toHttpError } from "~/server/utils/http-error";
+import { isImageName, normalizeImageName } from "~/server/utils/image-name";
 import { logger } from "~/server/utils/logger";
+import { parsePagination } from "~/server/utils/pagination";
+import { HUB_URL } from "~/server/utils/registry";
+import type { DockerTagResponse, DockerTagResult } from "~/types/docker";
 
-type QueryParams = {
-  imageName?: string;
-  query?: string;
-  pageSize?: string;
-  page?: string;
+type QueryParams = { imageName?: string; query?: string; pageSize?: string; page?: string };
+
+const EMPTY_PAGE: DockerTagResponse = { count: 0, results: [] };
+
+// 精确命中搜索词的排最前，其次 latest，其余按版本号从新到旧
+const compareTags = (keyword: string) => (a: DockerTagResult, b: DockerTagResult) => {
+  const priority = (name: string) => (name === keyword ? 0 : name === "latest" ? 1 : 2);
+  return priority(a.name) - priority(b.name) || b.name.localeCompare(a.name, undefined, { numeric: true });
 };
 
-type HubTagResult = {
-  name: string;
-  last_updated?: string;
-};
-
-type HubTagResponse = {
-  count: number;
-  results: HubTagResult[];
-};
-
-type ApiTagResult = {
-  name: string;
-  last_updated?: string;
-};
-
-type ApiTagResponse = {
-  count: number;
-  results: ApiTagResult[];
-};
-
-const DEFAULT_PAGE = 1;
-const DEFAULT_PAGE_SIZE = 10;
-const MAX_PAGE_SIZE = 25;
-
-const parsePositiveInt = (value: string | undefined, fallback: number) => {
-  const parsed = parseInt(value || "", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-};
-
-const parseRepoPath = (imageName: string) => {
-  const [namespace, ...rest] = imageName.split("/");
-  const repo = rest.join("/");
-  return namespace && repo ? { namespace, repo } : null;
-};
-
-export default defineEventHandler(async (event): Promise<ApiTagResponse> => {
-  const query = getQuery(event) as QueryParams;
-  const imageName = normalizeImageName((query.imageName || "").trim());
-  if (!imageName) {
-    return { count: 0, results: [] };
+export default defineEventHandler(async (event): Promise<DockerTagResponse> => {
+  const query = getQuery<QueryParams>(event);
+  const imageName = normalizeImageName(query.imageName ?? "");
+  if (!isImageName(imageName)) {
+    return EMPTY_PAGE;
   }
 
-  const repoPath = parseRepoPath(imageName);
-  if (!repoPath) {
-    return { count: 0, results: [] };
-  }
-
-  const keyword = (query.query || "").trim();
-  const page = parsePositiveInt(query.page, DEFAULT_PAGE);
-  const pageSize = Math.min(MAX_PAGE_SIZE, parsePositiveInt(query.pageSize, DEFAULT_PAGE_SIZE));
-
+  const { page, pageSize } = parsePagination(query);
+  const keyword = _.trim(query.query);
   logger.info("tags request", { imageName, page, pageSize });
 
-  try {
-    const response = await axiosInstance.get<HubTagResponse>(
-      `https://hub.docker.com/v2/repositories/${repoPath.namespace}/${repoPath.repo}/tags`,
-      {
-        params: {
-          page,
-          page_size: pageSize,
-          name: keyword || undefined,
-        },
-      }
-    );
-
-    const results = response.data.results
-      .map((item) => ({
-        name: item.name,
-        last_updated: item.last_updated,
-      }))
-      .sort((a, b) => {
-        if (a.name === "latest") return -1;
-        if (b.name === "latest") return 1;
-        return b.name.localeCompare(a.name, undefined, { numeric: true });
-      });
-
-    return {
-      count: response.data.count ?? results.length,
-      results,
-    };
-  } catch (error: unknown) {
-    const statusCode = getErrorStatusCode(error);
-    if (statusCode === 404) {
-      return { count: 0, results: [] };
-    }
-
-    const message = getErrorMessage(error);
-    logger.error("tags failed", { imageName, page, pageSize, message });
-    throw createError({ statusCode, message });
-  }
+  return axiosInstance
+    .get<DockerTagResponse>(`${HUB_URL}/repositories/${imageName}/tags`, {
+      params: { page, page_size: pageSize, name: keyword || undefined },
+    })
+    .then(({ data }) => {
+      const results = data.results.map((item) => _.pick(item, ["name", "last_updated"])).sort(compareTags(keyword));
+      return { count: data.count ?? results.length, results };
+    })
+    .catch((error: unknown) => {
+      if (getErrorStatusCode(error) === 404) return EMPTY_PAGE;
+      throw toHttpError("tags failed", { imageName, page, pageSize }, error);
+    });
 });

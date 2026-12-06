@@ -1,66 +1,64 @@
+import { mkdirSync } from "node:fs";
+import type { H3Event } from "h3";
+import * as _ from "lodash-es";
+import { getErrorMessage } from "~/server/utils/http-error";
+import { parseImageName } from "~/server/utils/image-name";
 import {
   CONCURRENT_DOWNLOADS,
   createLayerDownloader,
-  initSse,
-  parsePullContext,
-  reportFailures,
+  describeFailures,
+  parseLayers,
   runDownloadQueue,
-  writeSseData,
-  ensureDownloadDir,
-  type DownloadProgress,
-} from "~/server/utils/pull-image";
-import { getErrorMessage } from "~/server/utils/http-error";
+} from "~/server/utils/layer-downloader";
 import { logger } from "~/server/utils/logger";
+import { getImageDir } from "~/server/utils/paths";
+import { initSse, writeSseData } from "~/server/utils/sse";
+import type { DownloadSummary, LayerDownloadProgress } from "~/types/docker";
+
+type QueryParams = { imageName?: string; token?: string; layers?: string };
+
+const parsePullQuery = (event: H3Event) => {
+  const query = getQuery<QueryParams>(event);
+  if (!query.token) {
+    throw createError({ statusCode: 401, message: "未提供token" });
+  }
+  return {
+    imageName: parseImageName(query.imageName),
+    token: query.token,
+    layers: parseLayers(query.layers),
+  };
+};
 
 export default defineEventHandler(async (event) => {
+  // 先校验参数：SSE 响应头一旦发出，就无法再返回 4xx
+  const { imageName, token, layers } = parsePullQuery(event);
   const res = initSse(event);
-  const { imageName, token, layers } = parsePullContext(event);
 
-  logger.info("pull start", {
-    imageName,
-    layers: layers.length,
-    concurrency: CONCURRENT_DOWNLOADS,
-  });
+  logger.info("pull start", { imageName, layers: layers.length, concurrency: CONCURRENT_DOWNLOADS });
 
-  const downloadDir = ensureDownloadDir(imageName);
-  const sendProgress = (progress: DownloadProgress) => writeSseData(res, progress);
+  const sendProgress = (progress: LayerDownloadProgress) => writeSseData(res, progress);
   const sendError = (message: string, details?: string[]) => {
     writeSseData(res, { error: message, details });
     res.end();
   };
 
   try {
-    const downloadLayer = createLayerDownloader(
-      imageName,
-      token,
-      downloadDir,
-      sendProgress
-    );
-    const results = await runDownloadQueue(layers, downloadLayer);
-
-    if (reportFailures(imageName, results.filter((result) => !result.success), sendError)) {
-      return;
+    mkdirSync(getImageDir(imageName), { recursive: true });
+    const results = await runDownloadQueue(layers, createLayerDownloader(imageName, token, sendProgress));
+    const failures = _.filter(results, "error");
+    if (!_.isEmpty(failures)) {
+      logger.error("pull failed layers", { imageName, failed: failures.length });
+      const { message, details } = describeFailures(failures);
+      return sendError(message, details);
     }
 
-    const skipped = results.filter((result) => result.skipped).length;
-    writeSseData(res, {
-      summary: {
-        total: results.length,
-        skipped,
-        downloaded: results.length - skipped,
-      },
-    });
+    const skipped = _.filter(results, "skipped").length;
+    const summary: DownloadSummary = { total: results.length, skipped, downloaded: results.length - skipped };
+    writeSseData(res, { summary });
     res.end();
-
-    logger.info("pull complete", {
-      imageName,
-      total: results.length,
-      skipped,
-      downloaded: results.length - skipped,
-    });
+    logger.info("pull complete", { imageName, ...summary });
   } catch (error: unknown) {
-    const message = getErrorMessage(error);
-    logger.error("pull failed", { imageName, message });
-    throw createError({ statusCode: 500, message });
+    logger.error("pull failed", { imageName, message: getErrorMessage(error) });
+    sendError(getErrorMessage(error));
   }
 });

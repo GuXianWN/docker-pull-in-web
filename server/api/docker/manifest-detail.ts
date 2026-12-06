@@ -1,68 +1,28 @@
 import axiosInstance from "~/server/config/axios";
-import { getErrorMessage, getErrorStatusCode } from "~/server/utils/http-error";
-import { normalizeImageName } from "~/server/utils/imageName";
+import { toHttpError } from "~/server/utils/http-error";
+import { parseImageName, parseReference } from "~/server/utils/image-name";
 import { logger } from "~/server/utils/logger";
+import { REGISTRY_URL, bearer } from "~/server/utils/registry";
+import type { ManifestDetailResponse } from "~/types/docker";
 
-type QueryParams = {
-  imageName: string;
-  digest: string;
-  token: string;
-  mediaType: string;
-};
-
-type DockerConfig = {
-  digest: string;
-  mediaType: string;
-  size: number;
-};
-
-type DockerLayer = {
-  digest: string;
-  mediaType: string;
-  size: number;
-};
-
-type ManifestDetailResponse = {
-  config: DockerConfig;
-  layers: DockerLayer[];
-  mediaType: string;
-  schemaVersion: number;
-};
+type QueryParams = { imageName?: string; digest?: string; token?: string; mediaType?: string };
 
 export default defineEventHandler(async (event): Promise<ManifestDetailResponse> => {
-  const query = getQuery(event) as QueryParams;
-  const imageName = normalizeImageName(query.imageName || "");
-  const { digest, token, mediaType } = query;
+  const query = getQuery<QueryParams>(event);
+  const imageName = parseImageName(query.imageName);
+  const digest = parseReference(query.digest);
 
   logger.info("manifest detail request", { imageName, digest });
 
-  try {
-    const response = await axiosInstance.get<ManifestDetailResponse>(
-      `https://registry-1.docker.io/v2/${imageName}/manifests/${digest}`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: mediaType,
-        },
-      }
-    );
-
-    logger.info("manifest detail success", {
-      imageName,
-      digest,
-      layers: response.data.layers.length,
+  return axiosInstance
+    .get<ManifestDetailResponse>(`${REGISTRY_URL}/${imageName}/manifests/${digest}`, {
+      headers: { ...bearer(query.token ?? ""), Accept: query.mediaType },
+    })
+    .then(({ data }) => {
+      logger.info("manifest detail success", { imageName, digest, layers: data.layers.length });
+      return data;
+    })
+    .catch((error: unknown) => {
+      throw toHttpError("manifest detail failed", { imageName, digest }, error);
     });
-    return response.data;
-  } catch (error: unknown) {
-    const message = getErrorMessage(error);
-    logger.error("manifest detail failed", {
-      imageName,
-      digest,
-      message,
-    });
-    throw createError({
-      statusCode: getErrorStatusCode(error),
-      message,
-    });
-  }
 });

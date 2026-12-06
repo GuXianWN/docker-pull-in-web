@@ -2,7 +2,8 @@
   <UInputMenu
     :model-value="selectedValue"
     :query="query"
-    :options="options"
+    :search="searchImages"
+    :debounce="300"
     :loading="loading"
     option-attribute="label"
     value-attribute="value"
@@ -10,7 +11,6 @@
     class="w-full"
     @update:model-value="handleSelect"
     @update:query="handleQueryUpdate"
-    @focus="handleFocus"
   >
     <template #option="{ option }">
       <div class="flex flex-col">
@@ -27,20 +27,24 @@
         </div>
       </div>
     </template>
-    <template #empty>
+    <template #option-empty>
       <span v-if="error" class="text-red-500">{{ error }}</span>
-      <span v-else-if="query.trim().length < 2" class="text-gray-500">
-        请输入至少 2 个字符
+      <span v-else-if="isQueryTooShort(query)" class="text-gray-500">
+        请输入至少 {{ MIN_QUERY_LENGTH }} 个字符
       </span>
+      <span v-else-if="loading" class="text-gray-500">搜索中…</span>
       <span v-else class="text-gray-500">未找到匹配的镜像</span>
+    </template>
+    <template #empty>
+      <span class="text-gray-500">请输入至少 {{ MIN_QUERY_LENGTH }} 个字符</span>
     </template>
   </UInputMenu>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from "vue";
+import { ref, watch } from "vue";
 import { useVModel } from "@vueuse/core";
-import debounce from "lodash/debounce";
+import * as _ from "lodash-es";
 import type { DockerSearchResponse } from "~/types/docker";
 
 type SearchOption = {
@@ -60,51 +64,35 @@ const emit = defineEmits<{
 }>();
 
 const inputValue = useVModel(props, "modelValue", emit);
-const query = ref(inputValue.value || "");
-const selectedValue = ref<string | null>(null);
-const options = ref<SearchOption[]>([]);
-const loading = ref(false);
-const error = ref("");
-const ignoreNextQueryClear = ref(false);
+const MIN_QUERY_LENGTH = 2;
+const isQueryTooShort = (keyword: string) => _.trim(keyword).length < MIN_QUERY_LENGTH;
+const formatCount = new Intl.NumberFormat("zh-CN").format;
 
-const fetchSearch = async (q: string) => {
-  const trimmed = q.trim();
-  if (trimmed.length < 2) {
-    options.value = [];
-    error.value = "";
-    loading.value = false;
-    return;
+const query = ref(inputValue.value || "");
+const selectedValue = ref<string>();
+const ignoreNextQueryClear = ref(false);
+const { options, loading, error, load, reset } = useRemoteOptions<SearchOption>("搜索失败，请稍后重试");
+
+// 传 search 而不是 options：组件不会再按名字对结果做二次前端过滤，
+// 否则 "redis stack" 这类按描述命中、名字不含关键词的结果会被全部丢掉
+const searchImages = async (keyword: string) => {
+  if (isQueryTooShort(keyword)) {
+    reset();
+    return [];
   }
-  loading.value = true;
-  error.value = "";
-  try {
-    const response = await $fetch<DockerSearchResponse>("/api/docker/search", {
-      params: {
-        query: trimmed,
-        pageSize: 10,
-      },
+  await load(async () => {
+    const { results } = await $fetch<DockerSearchResponse>("/api/docker/search", {
+      params: { query: _.trim(keyword), pageSize: 10 },
     });
-    options.value = response.results.map((item) => ({
+    return _.map(results, (item) => ({
       label: item.fullName,
       value: item.fullName,
       description: item.description,
       isOfficial: item.is_official,
       pulls: item.pull_count,
     }));
-  } catch (e) {
-    console.error("搜索镜像失败:", e);
-    error.value = "搜索失败，请稍后重试";
-    options.value = [];
-  } finally {
-    loading.value = false;
-  }
-};
-
-const debouncedSearch = debounce(fetchSearch, 300);
-
-const formatCount = (value?: number) => {
-  if (value === undefined || value === null) return "";
-  return new Intl.NumberFormat("zh-CN").format(value);
+  });
+  return options.value;
 };
 
 const handleSelect = (value: string) => {
@@ -123,14 +111,7 @@ const handleQueryUpdate = (value: string) => {
   query.value = value;
   inputValue.value = value;
   if (selectedValue.value && selectedValue.value !== value) {
-    selectedValue.value = null;
-  }
-  debouncedSearch(value);
-};
-
-const handleFocus = () => {
-  if (query.value.trim().length >= 2) {
-    debouncedSearch(query.value);
+    selectedValue.value = undefined;
   }
 };
 
@@ -141,12 +122,8 @@ watch(
       query.value = value || "";
     }
     if (selectedValue.value && selectedValue.value !== value) {
-      selectedValue.value = null;
+      selectedValue.value = undefined;
     }
   }
 );
-
-onBeforeUnmount(() => {
-  debouncedSearch.cancel();
-});
 </script>

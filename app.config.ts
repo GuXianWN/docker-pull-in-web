@@ -1,6 +1,6 @@
 export default defineAppConfig({
   ui: {
-    primary: 'gray',
+    primary: 'neutral',
     gray: 'neutral',
     button: {
       default: {

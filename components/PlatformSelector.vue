@@ -25,37 +25,26 @@
 </template>
 
 <script setup lang="ts">
-interface Platform {
-  architecture: string;
-  os: string;
-}
+import * as _ from "lodash-es";
+import type { DockerPlatform } from "~/types/docker";
 
 const props = defineProps<{
-  platforms: Platform[];
+  platforms: DockerPlatform[];
 }>();
 
 const emit = defineEmits<{
-  (e: 'update:platform', platform: { architecture: string; os: string; }): void;
+  (e: "update:platform", platform: DockerPlatform): void;
 }>();
 
-const selectedArch = ref('');
-const selectedOS = ref('');
+const selectedArch = ref("");
+const selectedOS = ref("");
 
-// 从manifests中提取可用的架构和操作系统
-const availableArchitectures = computed(() => 
-  [...new Set(props.platforms.map(p => p.architecture))]
-);
-
-const availableOS = computed(() => 
-  [...new Set(props.platforms.map(p => p.os))]
-);
+const availableArchitectures = computed(() => _.uniq(_.map(props.platforms, "architecture")));
+const availableOS = computed(() => _.uniq(_.map(props.platforms, "os")));
 
 const handleChange = () => {
   if (selectedArch.value && selectedOS.value) {
-    emit('update:platform', {
-      architecture: selectedArch.value,
-      os: selectedOS.value
-    });
+    emit("update:platform", { architecture: selectedArch.value, os: selectedOS.value });
   }
 };
-</script> 
+</script>
