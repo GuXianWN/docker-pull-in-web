@@ -1,4 +1,4 @@
-import { createWriteStream, existsSync, statSync } from "node:fs";
+import { createWriteStream, existsSync, promises as fs, statSync } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import * as _ from "lodash-es";
 import axiosInstance from "~/server/config/axios";
@@ -64,6 +64,8 @@ export const createLayerDownloader = (
       });
 
     if (isLayerCached(filePath, layer)) {
+      // 刷新修改时间，让缓存清理按「最近使用」而不是「最早下载」来淘汰
+      await fs.utimes(filePath, new Date(), new Date()).catch(_.noop);
       report(layer.size);
       return { digest: layer.digest, skipped: true };
     }

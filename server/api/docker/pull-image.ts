@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import type { H3Event } from "h3";
 import * as _ from "lodash-es";
 import { getErrorMessage } from "~/server/utils/http-error";
+import { cleanupCache } from "~/server/utils/cache-cleaner";
 import { parseImageName } from "~/server/utils/image-name";
 import {
   CONCURRENT_DOWNLOADS,
@@ -43,6 +44,7 @@ export default defineEventHandler(async (event) => {
   };
 
   try {
+    await cleanupCache();
     mkdirSync(getImageDir(imageName), { recursive: true });
     const results = await runDownloadQueue(layers, createLayerDownloader(imageName, token, sendProgress));
     const failures = _.filter(results, "error");

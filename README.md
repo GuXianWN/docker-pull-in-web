@@ -42,6 +42,11 @@ docker run -d \
 | NUXT_PORT   | 3000                  | 服务监听端口  |
 | HTTP_PROXY  | http://127.0.0.1:7890 | HTTP代理地址  |
 | HTTPS_PROXY | http://127.0.0.1:7890 | HTTPS代理地址 |
+| CACHE_MAX_GB | 5                    | 层缓存（`downloads/`）总量上限，超出后按最近使用时间淘汰最旧的层；最近 1 小时内用过的层不会被淘汰 |
+| ASSEMBLED_TTL_MIN | 30              | 组装产物（`tmp/`）的保留分钟数，超时未被取走的会被清理 |
+| PULL_LAYER_TIMEOUT_MS | 600000      | 单层下载超时（毫秒）                                   |
+
+缓存清理会在服务启动时、之后每小时一次、以及每次拉取镜像前执行。
 
 
 [MIT License](LICENSE)
