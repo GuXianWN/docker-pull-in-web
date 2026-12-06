@@ -22,8 +22,6 @@
   },
   "devDependencies": {
     "@iconify-json/heroicons": "^1.2.3",
-    "@types/lodash-es": "^4.17.12",
-    "@unocss/nuxt": "^66.13.1",
-    "unocss": "^66.13.1"
+    "@types/lodash-es": "^4.17.12"
   }
 }

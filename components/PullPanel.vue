@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
-    <Transition
-      appear
-      enter-active-class="transition duration-700 ease-out"
-      enter-from-class="opacity-0 -translate-y-4"
-      enter-to-class="opacity-100 translate-y-0"
-    >
+    <Transition appear name="slide">
       <div class="bg-gray-50 p-6 rounded-xl transition-shadow duration-300 hover:shadow-md">
         <div class="grid grid-cols-2 gap-4 mb-4">
           <ImageSearchInput v-model="imageName" />
@@ -67,7 +62,9 @@
       </UCard>
     </Transition>
 
-    <LayerProgress v-if="showProgress" :progress-data="downloadProgress" />
+    <Transition name="slide">
+      <LayerProgress v-if="showProgress" :progress-data="downloadProgress" />
+    </Transition>
   </div>
 </template>
 

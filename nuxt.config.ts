@@ -9,15 +9,9 @@ export default defineNuxtConfig({
     server: { watch: { ignored: ['**/tmp/**', '**/downloads/**'] } }
   },
   modules: [
-    '@unocss/nuxt',
     '@nuxt/ui'
   ],
   css: ['~/assets/css/main.css'],
-  unocss: {
-    uno: true,
-    icons: false,
-    attributify: true,
-  },
   colorMode: {
     preference: 'light'
   },

@@ -1,29 +1,22 @@
 <template>
-  <Transition
-    appear
-    enter-active-class="transition-all duration-300 ease-out"
-    enter-from-class="opacity-0 -translate-y-4"
-    enter-to-class="opacity-100 translate-y-0"
-  >
-    <div class="mt-5 p-3 bg-gray-50 border-2 border-gray-300 rounded-lg">
-      <div
-        v-for="(progress, digest) in progressData"
-        :key="digest"
-        class="py-1"
-      >
-        <div class="flex items-center">
-          <span class="w-32 text-gray-600 shrink-0">{{ formatDigest(digest) }}:</span>
-          <div class="flex-1 flex items-center gap-2 min-w-0">
-            <span ref="barContainer" class="progress-bar font-mono">
-              {{ formatProgressBar(progress) }}
-            </span>
-            <span class="text-gray-600 shrink-0 font-mono">{{ formatSize(progress) }}</span>
-          </div>
+  <div class="mt-5 p-3 bg-gray-50 border-2 border-gray-300 rounded-lg">
+    <div
+      v-for="(progress, digest) in progressData"
+      :key="digest"
+      class="py-1"
+    >
+      <div class="flex items-center">
+        <span class="w-32 text-gray-600 shrink-0">{{ formatDigest(digest) }}:</span>
+        <div class="flex-1 flex items-center gap-2 min-w-0">
+          <span ref="barContainer" class="progress-bar font-mono">
+            {{ formatProgressBar(progress) }}
+          </span>
+          <span class="text-gray-600 shrink-0 font-mono">{{ formatSize(progress) }}</span>
         </div>
       </div>
-      <span ref="charMeasure" class="absolute opacity-0 pointer-events-none font-mono">0</span>
     </div>
-  </Transition>
+    <span ref="charMeasure" class="absolute opacity-0 pointer-events-none font-mono">0</span>
+  </div>
 </template>
 
 <script setup lang="ts">
